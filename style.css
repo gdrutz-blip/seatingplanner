@@ -225,6 +225,17 @@ select.frontsel.prefer { background: #e4ecff; border-color: #a9bdf0; color: var(
 .more-menu-body a { padding: 7px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; }
 .more-menu-body a:hover { background: var(--accent-soft); }
 
+/* ---------- type-ahead name boxes (Preferences) ---------- */
+.pickwrap { position: relative; display: inline-block; }
+input.pick { width: 44px; padding: 2px 6px; transition: width .12s; }
+input.pick:focus { width: 140px; outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.suggest { position: absolute; left: 0; top: 100%; z-index: 30; margin: 2px 0 0; padding: 4px 0; list-style: none; min-width: 160px; max-height: 220px; overflow-y: auto;
+  background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
+.suggest li { padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+.suggest li.on, .suggest li:hover { background: var(--accent-soft); }
+.suggest li.none { color: var(--muted); cursor: default; background: none; }
+.hint.keys { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+
 /* priority partner star on a friend chip */
 .chip.small .star { padding: 0 3px 0 0; font-size: 13px; color: #b8bfcc; }
 .chip.small .star:hover { color: #c98a00; }
