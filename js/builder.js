@@ -5,12 +5,14 @@
   'use strict';
   const G = typeof module !== 'undefined' && module.exports ? require('./solver.js') : root.SeatSolver;
 
-  const W = { rule: 1000, prefer: 150, apart: 300, front: 40, friend: 20, max: 25, spread: 8, even: 10, repeat: 4 };
+  const W = { rule: 1000, priority: 500, prefer: 150, apart: 300, front: 40, friend: 20, max: 25, spread: 8, even: 10, repeat: 4 };
 
   /* opts: { students:[{id,name}], layout, closed, rules, across, prefs, roomH, seatH, fixed, recent }
      fixed: { studentId: seatId } for pinned students, who are never moved.
      recent: [{ weight, table: { studentId: tableId } }], earlier plans whose tablemates to avoid repeating.
-     prefs: { friends:'with'|'apart'|'ignore', students:{id:{friends,apart,tags,front}}, tags:[{id,name,mode,max}] } */
+     prefs: { friends:'with'|'apart'|'ignore', students:{id:{friends,apart,tags,front,priority}}, tags:[{id,name,mode,max}] }
+     priority: one friend the teacher wants this student seated with this time. It counts more than
+     anything except a Must rule, whatever the Friends setting (beside them if that is the setting, else same table). */
   function prepare(opts) {
     const closed = new Set(opts.closed || []);
     const seats = G.listSeats(opts.layout).filter(s => !closed.has(s.id));
@@ -41,6 +43,20 @@
         if (valid.has(o) && o !== s && !seen.has(key)) { seen.add(key); apart.push([s, o]); }
       }
     }
+    // Priority partners, one pair per entry (a mutual pick counts once).
+    const priority = [], seenP = new Set();
+    for (const s of ids) {
+      const o = (P[s] || {}).priority, key = [s, o].sort().join('|');
+      if (valid.has(o) && o !== s && !seenP.has(key)) { seenP.add(key); priority.push([s, o]); }
+    }
+    // Sitting with a priority partner also counts as having a friend there, for both of them.
+    if (mode === 'with' || mode === 'beside') for (const [a, b] of priority) {
+      if (!friends[a].includes(b)) friends[a] = friends[a].concat(b);
+      if (!friends[b].includes(a)) friends[b] = friends[b].concat(a);
+    }
+    const prioBeside = mode === 'beside';
+    const prioMet = (a, b, pos) => !pos[a] || !pos[b] ||
+      (prioBeside ? adj[pos[a]].includes(pos[b]) : tableOf[pos[a]] === tableOf[pos[b]]);
     const tags = (prefs.tags || []).map(t => ({ tag: t, who: ids.filter(s => ((P[s] || {}).tags || []).includes(t.id)) }));
     const rules = (opts.rules || []).filter(r => r.type === 'atmost'
       ? (r.group || []).filter(x => valid.has(x)).length > (r.max || 1) : valid.has(r.a));
@@ -103,6 +119,9 @@
       const frontMissed = wantsFront.filter(s => tOf(s) && !isFront(tOf(s)));
       for (const s of frontMissed) cost += W.front * (1 + (dist[tOf(s)] - nearest) / far);
 
+      const prioMissed = priority.filter(([a, b]) => !prioMet(a, b, pos));
+      cost += W.priority * prioMissed.length;
+
       const lonely = [], together = [];
       if (mode !== 'ignore') for (const s of ids) {
         const mine = friends[s].filter(f => tOf(s) && tOf(f) === tOf(s));
@@ -132,6 +151,7 @@
         report: {
           mode, seated: ids.filter(s => pos[s]).length, total: ids.length,
           friend: { asked: withFriends.length, lonely, together },
+          priority: { total: priority.length, missed: prioMissed, beside: prioBeside },
           apart: { total: apart.length, broken: brokenApart },
           front: { total: wantsFront.length, missed: frontMissed },
           tags: tagRows, rules: { total: rules.length, broken: brokenRules.length, mustBroken: brokenRules.filter(r => !r.soft).length },
@@ -145,6 +165,7 @@
       const out = [];
       rules.forEach((r, i) => { if (ruleBroken(r, pos)) out.push({ key: 'r' + i, kind: 'rule', rule: r, who: r.type === 'atmost' ? r.group.filter(x => pos[x]) : [r.a] }); });
       for (const [a, b] of apart) if (tOf(a) && tOf(a) === tOf(b)) out.push({ key: 'a' + a + b, kind: 'apart', who: [a, b] });
+      for (const [a, b] of priority) if (!prioMet(a, b, pos)) out.push({ key: 'q' + a + '|' + b, kind: 'priority', who: [a, b], beside: prioBeside });
       for (const s of wantsFront) if (tOf(s) && !isFront(tOf(s))) out.push({ key: 'f' + s, kind: 'front', who: [s] });
       if (mode === 'with') for (const s of ids)
         if (friends[s].length && tOf(s) && !friends[s].some(f => tOf(f) === tOf(s))) out.push({ key: 'l' + s, kind: 'lonely', who: [s] });

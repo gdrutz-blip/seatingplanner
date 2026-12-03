@@ -235,3 +235,9 @@ input.pick:focus { width: 140px; outline: 2px solid var(--accent-soft); border-c
 .suggest li.on, .suggest li:hover { background: var(--accent-soft); }
 .suggest li.none { color: var(--muted); cursor: default; background: none; }
 .hint.keys { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+
+/* priority partner star on a friend chip */
+.chip.small .star { padding: 0 3px 0 0; font-size: 13px; color: #b8bfcc; }
+.chip.small .star:hover { color: #c98a00; }
+.chip.small.priority { border-color: #e0b44a; background: #fff6dc; font-weight: 600; }
+.chip.small.priority .star { color: #c98a00; }
