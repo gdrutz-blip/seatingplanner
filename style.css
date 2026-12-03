@@ -241,3 +241,9 @@ input.pick:focus { width: 140px; outline: 2px solid var(--accent-soft); border-c
 .chip.small .star:hover { color: #c98a00; }
 .chip.small.priority { border-color: #e0b44a; background: #fff6dc; font-weight: 600; }
 .chip.small.priority .star { color: #c98a00; }
+/* Swap two tables */
+.swapping .table, .swapping .seat { cursor: pointer; pointer-events: auto; }
+.swapping .table.swaphover:not(.hasend), .swapping .table.swaphover .tpart { border-color: var(--accent); }
+.swapping .seat.swaphover > div { border-color: var(--accent); }
+.swapping .table.swapsel:not(.hasend), .swapping .table.swapsel .tpart { background: var(--accent-soft); border-color: var(--accent); }
+.swapping .seat.swapsel > div { background: var(--accent-soft); border-color: var(--accent); }
