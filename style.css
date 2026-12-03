@@ -224,3 +224,9 @@ select.frontsel.prefer { background: #e4ecff; border-color: #a9bdf0; color: var(
 .more-menu-head { padding: 4px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .more-menu-body a { padding: 7px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; }
 .more-menu-body a:hover { background: var(--accent-soft); }
+
+/* priority partner star on a friend chip */
+.chip.small .star { padding: 0 3px 0 0; font-size: 13px; color: #b8bfcc; }
+.chip.small .star:hover { color: #c98a00; }
+.chip.small.priority { border-color: #e0b44a; background: #fff6dc; font-weight: 600; }
+.chip.small.priority .star { color: #c98a00; }

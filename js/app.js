@@ -293,6 +293,7 @@
       case 'front': return `${n(i.who[0])} needs a front table`;
       case 'lonely': return `${n(i.who[0])} has no friend ${i.beside ? 'beside them' : 'at their table'}`;
       case 'friends': return `${n(i.who[0])} and ${n(i.who[1])} are friends at the same table`;
+      case 'priority': return `★ ${n(i.who[0])} isn't ${i.beside ? 'beside' : 'at a table with'} ${n(i.who[1])}`;
       case 'tag': { const t = tableById(cls, i.table); return `${t ? tableName(t) : 'A table'} has ${i.who.length} ${i.tag.name} (limit ${i.tag.max || 1})`; }
     }
     return '';
@@ -331,6 +332,9 @@
     const fr = report && report.friend;
     const friendLine = fr && (report.mode === 'with' || report.mode === 'beside') && fr.asked && h('p', { class: 'summary' },
       `${fr.asked - fr.lonely.length} of ${fr.asked} students have a friend ${report.mode === 'beside' ? 'beside them' : 'at their table'}.`);
+    const pr = report && report.priority;
+    const prioLine = pr && pr.total ? h('p', { class: 'summary' },
+      `★ ${pr.total - pr.missed.length} of ${pr.total} priority pair${pr.total > 1 ? 's' : ''} ${pr.beside ? 'beside each other' : 'at the same table'}.`) : null;
     const hasNotes = cls.rules.length ||
       Object.values(b.students).some(p => p.front || p.apart.length || (b.friends !== 'ignore' && p.friends.length));
 
@@ -363,6 +367,7 @@
           type: 'checkbox', checked: prefs.checks,
           onchange: e => { prefs.checks = e.target.checked; localStorage.setItem(PKEY, JSON.stringify(prefs)); render(); },
         }), ' Show')),
+      prioLine,
       friendLine,
       check && (current.length
         ? h('ul', { class: 'checks' }, current.map(i => h('li', {}, issueText(cls, i))))
@@ -472,7 +477,7 @@
     return r;
   }
   // Prefer rules only count when the class has some.
-  const leansOnPrefs = (ro, cls) => ro.friends || ro.apart || ro.front || (ro.prefer && cls.rules.some(r => r.soft));
+  const leansOnPrefs = (ro, cls) => ro.friends || ro.apart || ro.front || (ro.prefer && cls.rules.some(r => r.soft)) || priorityPairs(cls).length > 0;
   /* o.pins / o.musts set to false leave pins or Must rules out. */
   function trySolve(cls, o = {}) {
     const pinRules = o.pins === false ? [] : Object.entries(pinMap(cls)).map(([a, seat]) => ({ type: 'seat', a, seat }));
@@ -754,8 +759,39 @@
       p.friends = (p.friends || []).filter(x => valid.has(x));
       p.apart = (p.apart || []).filter(x => valid.has(x));
       p.tags = (p.tags || []).filter(x => tagIds.has(x));
+      if (p.priority && !p.friends.includes(p.priority)) delete p.priority;
     }
     return b;
+  }
+
+  /* ---- priority partners ----
+     A student can star one of their friends as the one to sit with this time. Build a plan and
+     Random seating both work hard to seat the pair together (only Must rules count for more),
+     whatever the Friends setting. The star stays until it is clicked off or cleared. */
+  function priorityPairs(cls) {
+    const b = buildPrefs(cls), out = [], seen = new Set();
+    for (const [id, p] of Object.entries(b.students)) {
+      if (!p.priority) continue;
+      const key = [id, p.priority].sort().join('|');
+      if (!seen.has(key)) { seen.add(key); out.push([id, p.priority]); }
+    }
+    return out;
+  }
+  /* Adds a star to each chip in a student's friends cell; click it to make that friend the priority. */
+  function addPriorityStars(cls, cell, sid, keep) {
+    const b = buildPrefs(cls), p = b.students[sid];
+    if (!p) return cell;
+    cell.querySelectorAll('.chip.small').forEach((chip, i) => {
+      const fid = p.friends[i];
+      if (!fid) return;
+      const on = p.priority === fid;
+      chip.classList.toggle('priority', on);
+      chip.prepend(h('button', {
+        class: 'star', title: on ? 'Priority partner. Click to turn off.' : `Make ${studentName(cls, fid)} the priority partner for ${studentName(cls, sid)}`,
+        onclick: () => { if (on) delete p.priority; else p.priority = fid; keep(); },
+      }, on ? '★' : '☆'));
+    });
+    return cell;
   }
   const rotationOf = b => b.rotation == null ? 3 : b.rotation;
   const buildOpts = (cls, o = {}) => {
@@ -819,6 +855,12 @@
         h('select', { onchange: e => { b.friends = e.target.value; keep(); } },
           [['with', 'At least one friend at their table'], ['beside', 'At least one friend beside them'], ['apart', 'Keep friends at different tables'], ['ignore', 'Ignore friends']]
             .map(([v, l]) => h('option', { value: v, selected: b.friends === v }, l)))),
+      (() => {
+        const n = priorityPairs(cls).length;
+        return n ? h('p', { class: 'hint' }, `★ ${n} priority pair${n > 1 ? 's' : ''} will be seated ${b.friends === 'beside' ? 'beside each other' : 'together'} first. `,
+          h('a', { href: '#', onclick: e => { e.preventDefault(); for (const p of Object.values(b.students)) delete p.priority; keep(); } }, 'Clear stars'))
+          : null;
+      })(),
       (b.friends === 'beside' || cls.rules.some(r => r.type === 'beside' || r.type === 'notbeside')) &&
         h('label', {}, h('input', { type: 'checkbox', checked: cls.across, onchange: e => { cls.across = e.target.checked; keep(); } }),
           ' "Beside" includes sitting directly across'),
@@ -890,7 +932,7 @@
       const p = b.students[s.id] || { friends: [], apart: [], tags: [], front: false };
       return h('tr', {},
         h('th', {}, s.name),
-        h('td', {}, people(p.friends, 10, [s.id, ...p.friends], id => sp(s.id).friends.push(id), id => { sp(s.id).friends = p.friends.filter(x => x !== id); })),
+        h('td', {}, addPriorityStars(cls, people(p.friends, 10, [s.id, ...p.friends], id => sp(s.id).friends.push(id), id => { sp(s.id).friends = p.friends.filter(x => x !== id); }), s.id, keep)),
         h('td', {}, people(p.apart, 6, [s.id, ...p.apart],
           id => { sp(s.id).apart.push(id); if (!sp(id).apart.includes(s.id)) sp(id).apart.push(s.id); },
           id => { sp(s.id).apart = p.apart.filter(x => x !== id); sp(id).apart = sp(id).apart.filter(x => x !== s.id); })),
@@ -905,7 +947,7 @@
       h('p', { class: 'muted', style: 'margin:0 0 10px' }, 'Must rules are always followed by Build a plan, and by Random seating unless you untick that in the sidebar. Prefer rules are goals that Build a plan works towards. Click a Must or Prefer label to switch it.'),
       status, list, ruleForm,
       h('h2', { style: 'margin-top:22px' }, 'Student preferences'),
-      h('p', { class: 'muted', style: 'margin:0' }, 'Friends and keep-away are preferences; for something that must never happen, add a Must rule above. Front of room can be Prefer or Must (for example, for an IEP).'),
+      h('p', { class: 'muted', style: 'margin:0' }, 'Friends and keep-away are preferences; for something that must never happen, add a Must rule above. Click ☆ on a friend to seat that pair together first. Front of room can be Prefer or Must (for example, for an IEP).'),
       h('table', { class: 'notes' },
         h('thead', {}, h('tr', {}, ['Student', b.friends === 'beside' ? 'Friends (up to 10)' : 'Friends (same table, up to 10)', 'Keep away from', 'Front of room'].map(x => h('th', {}, x)))),
         h('tbody', {}, rows)),
@@ -937,7 +979,7 @@
       h('p', { class: 'hint' }, 'The board starts empty each time you open this tab. The result becomes the class\'s current plan, so you can adjust it on Seats.'),
       (() => {
         const ro = randomOpts(b), parts = [ro.pins && 'pinned students', ro.musts && 'Must rules', ro.friends && 'friend preferences', ro.apart && 'keep-away preferences',
-          ro.front && 'front-of-room preferences', ro.prefer && cls.rules.some(r => r.soft) && 'Prefer rules'].filter(Boolean);
+          ro.front && 'front-of-room preferences', ro.prefer && cls.rules.some(r => r.soft) && 'Prefer rules', priorityPairs(cls).length && '★ priority partners'].filter(Boolean);
         return h('p', { class: 'hint' }, parts.length ? 'Follows ' + joinOr(parts, 'and') + '. Change this on Preferences.' : 'Completely random. Change this on Preferences.');
       })(),
     );
