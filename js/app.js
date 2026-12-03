@@ -882,18 +882,109 @@
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: add }, 'Add rule')));
 
     // ---- per-student notes
-    const people = (ids, max, exclude, addId, remove) => h('div', { class: 'people' },
-      ids.map(id => h('span', { class: 'chip small' }, studentName(cls, id), h('button', { title: 'Remove', onclick: () => { remove(id); keep(); } }, '×'))),
-      ids.length < max && h('select', { onchange: e => { if (e.target.value) { addId(e.target.value); keep(); } } },
-        h('option', { value: '' }, '+'), sorted.filter(s => !exclude.includes(s.id)).map(s => h('option', { value: s.id }, s.name))));
+    // Each list ends in a small type-ahead box: type part of a name and press Enter to add it.
+    // The box keeps focus after each add, so the next name can be typed straight away.
+    const findNames = (pool, q) => {
+      q = q.trim().toLowerCase();
+      if (!q) return pool;
+      const starts = [], words = [], inside = [];
+      for (const s of pool) {
+        const n = s.name.toLowerCase();
+        if (n.startsWith(q)) starts.push(s);
+        else if (n.split(/[\s\-']+/).some(w => w.startsWith(q))) words.push(s);
+        else if (n.includes(q)) inside.push(s);
+      }
+      return [...starts, ...words, ...inside];
+    };
+    // One typed or pasted name: an exact name, or the only name that fits.
+    const resolveName = (pool, q) => {
+      const t = q.trim().toLowerCase();
+      if (!t) return null;
+      const exact = pool.find(s => s.name.toLowerCase() === t);
+      if (exact) return exact;
+      const m = findNames(pool, t);
+      return m.length === 1 ? m[0] : null;
+    };
+    const pickBox = (col, sid) => $('stage').querySelector(`input.pick[data-col="${col}"][data-sid="${sid}"]`);
+    const people = (col, sid, ids, max, exclude, addId, remove) => {
+      const pool = sorted.filter(s => !exclude.includes(s.id));
+      const chips = ids.map(id => h('span', { class: 'chip small' }, studentName(cls, id), h('button', { title: 'Remove', tabindex: -1, onclick: () => { remove(id); keep(); } }, '×')));
+      if (ids.length >= max) return h('div', { class: 'people' }, chips);
+      let hi = 0, matches = [];
+      const list = h('ul', { class: 'suggest', hidden: true });
+      const input = h('input', { type: 'text', class: 'pick', placeholder: '+', autocomplete: 'off', spellcheck: 'false', 'data-col': col, 'data-sid': sid, 'aria-label': 'Add a name' });
+      const close = () => { list.hidden = true; };
+      const show = () => {
+        matches = findNames(pool, input.value);
+        hi = Math.min(hi, Math.max(0, matches.length - 1));
+        list.replaceChildren(...matches.map((s, i) => h('li', {
+          class: i === hi ? 'on' : '',
+          onmousedown: e => { e.preventDefault(); commit([s], '', true); },
+        }, s.name)));
+        if (!matches.length) list.append(h('li', { class: 'none' }, pool.length ? 'No match' : 'Everyone is added'));
+        list.hidden = false;
+        const on = list.children[hi];
+        if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+      };
+      // Add the chosen students, re-draw, and put the cursor back in this row's box.
+      const commit = (chosen, leftover, reopen) => {
+        chosen.slice(0, max - ids.length).forEach(s => addId(s.id));
+        keep();
+        const box = pickBox(col, sid);
+        if (!box) return;
+        box.value = leftover || '';
+        box.focus({ preventScroll: true });
+        if (leftover) box.title = 'Not matched: ' + leftover;
+        if (reopen) box.dispatchEvent(new Event('click'));
+      };
+      const addList = text => {
+        const seen = new Set(), chosen = [], missed = [];
+        for (const part of text.split(/[,;\n\t]+/).map(x => x.trim()).filter(Boolean)) {
+          const s = resolveName(pool, part);
+          if (s && !seen.has(s.id)) { seen.add(s.id); chosen.push(s); } else if (!s) missed.push(part);
+        }
+        commit(chosen, missed.join(', '));
+      };
+      const move = step => {
+        const all = [...$('stage').querySelectorAll(`input.pick[data-col="${col}"]`)];
+        const next = all[all.indexOf(input) + step];
+        if (next) { next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' }); }
+      };
+      input.addEventListener('click', show);
+      input.addEventListener('input', () => { hi = 0; input.title = ''; show(); });
+      input.addEventListener('blur', close);
+      input.addEventListener('paste', e => {
+        const text = (e.clipboardData || window.clipboardData).getData('text');
+        if (/[,;\n\t]/.test(text)) { e.preventDefault(); addList(input.value + ',' + text); }
+      });
+      input.addEventListener('keydown', e => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (list.hidden) show();
+          else if (matches.length) { hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length; show(); }
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          const v = input.value;
+          if (e.ctrlKey || e.metaKey || !v.trim()) move(e.shiftKey ? -1 : 1);
+          else if (/[,;]/.test(v)) addList(v);
+          else if (matches[hi]) commit([matches[hi]], '');
+        } else if (e.key === 'Escape') {
+          e.stopPropagation();
+          if (input.value || !list.hidden) { input.value = ''; input.title = ''; close(); } else input.blur();
+        } else if (e.key === 'Backspace' && !input.value && ids.length) {
+          e.preventDefault(); remove(ids[ids.length - 1]); commit([], '');
+        }
+      });
+      return h('div', { class: 'people' }, chips, h('span', { class: 'pickwrap' }, input, list));
+    };
     const rows = sorted.map(s => {
       const p = b.students[s.id] || { friends: [], apart: [], tags: [], front: false };
       return h('tr', {},
         h('th', {}, s.name),
-        h('td', {}, people(p.friends, 10, [s.id, ...p.friends], id => sp(s.id).friends.push(id), id => { sp(s.id).friends = p.friends.filter(x => x !== id); })),
-        h('td', {}, people(p.apart, 6, [s.id, ...p.apart],
+        h('td', {}, people('friends', s.id, p.friends, 10, [s.id, ...p.friends], id => sp(s.id).friends.push(id), id => { sp(s.id).friends = sp(s.id).friends.filter(x => x !== id); })),
+        h('td', {}, people('apart', s.id, p.apart, 6, [s.id, ...p.apart],
           id => { sp(s.id).apart.push(id); if (!sp(id).apart.includes(s.id)) sp(id).apart.push(s.id); },
-          id => { sp(s.id).apart = p.apart.filter(x => x !== id); sp(id).apart = sp(id).apart.filter(x => x !== s.id); })),
+          id => { sp(s.id).apart = sp(s.id).apart.filter(x => x !== id); sp(id).apart = sp(id).apart.filter(x => x !== s.id); })),
         h('td', {}, h('select', {
           class: 'frontsel' + (p.front === 'must' ? ' must' : p.front ? ' prefer' : ''),
           onchange: e => { const v = e.target.value; sp(s.id).front = v === 'must' ? 'must' : v === 'prefer'; keep(); },
@@ -906,6 +997,7 @@
       status, list, ruleForm,
       h('h2', { style: 'margin-top:22px' }, 'Student preferences'),
       h('p', { class: 'muted', style: 'margin:0' }, 'Friends and keep-away are preferences; for something that must never happen, add a Must rule above. Front of room can be Prefer or Must (for example, for an IEP).'),
+      h('p', { class: 'hint keys' }, 'Tip: click a + box, type part of a name and press Enter. The box stays ready for the next name. Enter on an empty box moves to the next student, Backspace removes the last name, and you can paste a list separated by commas.'),
       h('table', { class: 'notes' },
         h('thead', {}, h('tr', {}, ['Student', b.friends === 'beside' ? 'Friends (up to 10)' : 'Friends (same table, up to 10)', 'Keep away from', 'Front of room'].map(x => h('th', {}, x)))),
         h('tbody', {}, rows)),
