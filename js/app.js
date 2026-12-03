@@ -267,7 +267,7 @@
     } catch (err) { alert('That file is not a seating planner backup.'); }
   };
   document.querySelectorAll('nav button[data-tab]').forEach(b => {
-    b.onclick = () => { if (ui.rshuf && ui.rshuf.busy) return; ui.tab = b.dataset.tab; ui.sel = null; ui.seatMode = null; ui.closing = false; ui.randomBlank = true; render(); };
+    b.onclick = () => { if (ui.rshuf && ui.rshuf.busy) return; ui.tab = b.dataset.tab; ui.sel = ui.swapFrom = null; ui.seatMode = null; ui.closing = false; ui.randomBlank = true; render(); };
   });
   $('chkFlip').onchange = e => { ui.flip = e.target.checked; render(); };
 
@@ -283,6 +283,43 @@
     return a;
   }
   function place(cls, sid, seat) { cls.assignment = moved(cls.assignment, sid, seat); }
+  /* Trade everyone at table a with everyone at table b. Each student keeps the same spot at the
+     new table (same row and column when the tables match, else the same place in seat order).
+     Closed seats stay out of it. Returns a reason if it can't be done, else null. */
+  function swapTables(cls, a, b) {
+    const pins = new Set(pinsOf(cls)), shut = new Set(closedOf(cls)), asg = cls.assignment;
+    const usable = tid => listSeats(cls.layout).filter(s => s.table === tid && !shut.has(s.id));
+    const pinned = listSeats(cls.layout).filter(s => (s.table === a || s.table === b) && pins.has(asg[s.id]));
+    if (pinned.length) return `${joinOr(pinned.map(s => studentName(cls, asg[s.id])), 'and')} ${pinned.length > 1 ? 'are' : 'is'} pinned. Unpin them first to swap these tables.`;
+    const sa = usable(a), sb = usable(b);
+    const moves = (from, to) => {
+      const free = new Set(to.map(s => s.id)), out = [];
+      const pick = (s, i) => {
+        const same = to.find(x => x.r === s.r && x.c === s.c), byIndex = to[i];
+        for (const x of [same, byIndex, ...to]) if (x && free.has(x.id)) { free.delete(x.id); return x.id; }
+        return null;
+      };
+      // Match rows and columns only when both tables are the same shape.
+      const ta = tableById(cls, from[0] ? from[0].table : null), tb = tableById(cls, to[0] ? to[0].table : null);
+      const sameShape = ta && tb && ['rows', 'cols', 'n', 'end', 'vert'].every(k => ta[k] === tb[k]);
+      from.forEach((s, i) => {
+        if (!asg[s.id]) return;
+        const seat = sameShape ? pick(s, i) : pick({}, i);
+        out.push([asg[s.id], seat]);
+      });
+      return out;
+    };
+    const ab = moves(sa, sb), ba = moves(sb, sa);
+    if (ab.concat(ba).some(m => !m[1])) {
+      const n = tid => tableName(tableById(cls, tid));
+      return `${n(a)} has ${ab.length} students and ${n(b)} has ${ba.length}, but they have ${sa.length} and ${sb.length} open seats, so not everyone would fit.`;
+    }
+    const next = Object.assign({}, asg);
+    for (const s of sa.concat(sb)) delete next[s.id];
+    for (const [sid, seat] of ab.concat(ba)) next[seat] = sid;
+    cls.assignment = next;
+    return null;
+  }
   function unseat(cls, sid) { const s = seatOf(cls, sid); if (s) delete cls.assignment[s]; }
 
   function issueText(cls, i) {
@@ -330,7 +367,7 @@
     const b = buildPrefs(cls);
     const report = check && window.SeatBuilder.evaluate(Object.assign({ assignment: cls.assignment }, buildOpts(cls)));
     const fr = report && report.friend;
-    const friendLine = fr && (report.mode === 'with' || report.mode === 'beside') && fr.asked && h('p', { class: 'summary' },
+    const friendLine = fr && (report.mode === 'with' || report.mode === 'beside') && fr.asked > 0 && h('p', { class: 'summary' },
       `${fr.asked - fr.lonely.length} of ${fr.asked} students have a friend ${report.mode === 'beside' ? 'beside them' : 'at their table'}.`);
     const pr = report && report.priority;
     const prioLine = pr && pr.total ? h('p', { class: 'summary' },
@@ -341,7 +378,7 @@
     const nSeats = openSeats(cls).length;
     const shut = closedOf(cls);
     const mode = ui.seatMode;
-    const modeBtn = (m, on, off) => h('button', { class: mode === m ? 'on' : '', onclick: () => { ui.seatMode = mode === m ? null : m; ui.sel = null; render(); } }, mode === m ? on : off);
+    const modeBtn = (m, on, off) => h('button', { class: mode === m ? 'on' : '', onclick: () => { ui.seatMode = mode === m ? null : m; ui.sel = ui.swapFrom = null; render(); } }, mode === m ? on : off);
     fill($('sidebar'),
       h('button', { id: 'btnBuild', class: 'primary', onclick: () => runBuild(cls) }, 'Build a plan'),
       h('p', { class: 'hint' }, 'Seats everyone to fit your Preferences as well as possible. Pinned students stay put; Undo brings back the previous seating.'),
@@ -361,6 +398,10 @@
       }, 'Save this plan…'),
       modeBtn('pin', 'Done pinning', 'Pin or unpin students…'),
       mode === 'pin' && h('p', { class: 'hint' }, 'Click a student to pin them to their seat. Pinned students can\'t be moved, and Shuffle and Build leave them where they are.'),
+      modeBtn('swap', 'Done swapping', 'Swap two tables…'),
+      mode === 'swap' && h('p', { class: 'hint' }, ui.swapFrom && tableById(cls, ui.swapFrom)
+        ? `Now click the table to trade places with ${tableName(tableById(cls, ui.swapFrom))}.`
+        : 'Click a table, then another table. Everyone at the two tables trades places and keeps the same spots.'),
       h('p', { class: 'hint' }, `${cls.students.length} students, ${nSeats} seats` + (shut.length ? `, ${shut.length} closed` : '') + (pins.size ? `, ${pins.size} pinned.` : '.')),
       h('div', { class: 'checkhead' }, h('h3', {}, 'Checks' + (check && current.length ? ` (${current.length})` : '')),
         h('label', { class: 'hint' }, h('input', {
@@ -408,6 +449,30 @@
       moveNote.style.top = Math.min(y + 18, window.innerHeight - moveNote.offsetHeight - 8) + 'px';
     }
 
+    if (mode === 'swap') {
+      const from = ui.swapFrom && tableById(cls, ui.swapFrom) ? ui.swapFrom : (ui.swapFrom = null);
+      wrap.querySelector('.room').classList.add('swapping');
+      const tableOf = el => el.dataset.table || el.dataset.seat.split(':')[0];
+      const els = wrap.querySelectorAll('.table, .seat');
+      const mark = (tid, cl, on) => els.forEach(x => { if (tableOf(x) === tid) x.classList.toggle(cl, on); });
+      if (from) mark(from, 'swapsel', true);
+      els.forEach(el => {
+        const tid = tableOf(el);
+        el.draggable = false;
+        el.onmouseenter = () => mark(tid, 'swaphover', true);
+        el.onmouseleave = () => mark(tid, 'swaphover', false);
+        el.onclick = () => {
+          if (!from) { ui.swapFrom = tid; return render(); }
+          ui.swapFrom = null;
+          if (tid === from) return render();
+          const why = swapTables(cls, from, tid);
+          if (why) { alert(why); return render(); }
+          done();
+        };
+      });
+      showRoom(wrap);
+      return;
+    }
     wrap.querySelectorAll('.seat').forEach(el => {
       const seat = el.dataset.seat;
       const occ = cls.assignment[seat];
