@@ -26,7 +26,7 @@
   /* ---------------- state ---------------- */
   function defaultLayout() { return { tables: [] }; }
   function newClass(name) {
-    return { id: uid(), name, students: [], layout: defaultLayout(), assignment: {}, rules: [], across: false, versions: [] };
+    return { id: uid(), name, students: [], layout: defaultLayout(), assignment: {}, rules: [], versions: [] };
   }
   function loadState() {
     try {
@@ -547,7 +547,7 @@
   function trySolve(cls, o = {}) {
     const pinRules = o.pins === false ? [] : Object.entries(pinMap(cls)).map(([a, seat]) => ({ type: 'seat', a, seat }));
     const rules = o.musts === false ? [] : allRules(cls);
-    return solve({ students: cls.students, layout: cls.layout, rules: rules.concat(pinRules), across: cls.across, closed: closedOf(cls) });
+    return solve({ students: cls.students, layout: cls.layout, rules: rules.concat(pinRules), closed: closedOf(cls) });
   }
   function runBuild(cls) {
     if (!cls.students.length) return alert('Add students first (Students tab).');
@@ -872,7 +872,7 @@
     if (o.prefer === false) rules = rules.filter(r => !r.soft);
     const plans = []; // rotation is hidden for now; recentPlans(cls, rotationOf(b)) brings it back
     return {
-      students: cls.students, layout: cls.layout, closed: closedOf(cls), across: cls.across,
+      students: cls.students, layout: cls.layout, closed: closedOf(cls),
       rules, prefs: b, roomH: ROOM_H, seatH: SH, fixed: o.pins === false ? {} : pinMap(cls),
       frontTables: frontTables(cls),
       // The most recent plan counts most.
@@ -927,8 +927,7 @@
           : null;
       })(),
       (b.friends === 'beside' || cls.rules.some(r => r.type === 'beside' || r.type === 'notbeside')) &&
-        h('label', {}, h('input', { type: 'checkbox', checked: cls.across, onchange: e => { cls.across = e.target.checked; keep(); } }),
-          ' "Beside" includes sitting directly across'),
+        h('p', { class: 'hint' }, '"Beside" means next to each other, or across from each other at the end of a table. Across in the middle doesn\'t count.'),
       h('h3', {}, 'Random seating'),
       h('p', { class: 'hint' }, 'Random seating follows:'),
       [['pins', 'Pinned students'], ['musts', 'Must rules'], ['friends', 'Friend preferences'], ['apart', 'Keep-away preferences'], ['front', 'Front-of-room preferences'],
