@@ -39,7 +39,7 @@
   let state = loadState();
   const ui = { tab: 'students', rshuf: null, flip: false, sel: null, selTable: null, closing: false, printIds: null, printFlip: false };
   const BKEY = 'seatingplanner.lastBackup', PKEY = 'seatingplanner.prefs';
-  const prefs = Object.assign({ style: 'random', speed: 'normal', checks: true }, (() => { try { return JSON.parse(localStorage.getItem(PKEY)) || {}; } catch (e) { return {}; } })());
+  const prefs = Object.assign({ style: 'random', speed: 'normal', checks: true, presentShuffle: false }, (() => { try { return JSON.parse(localStorage.getItem(PKEY)) || {}; } catch (e) { return {}; } })());
 
   // Every save() that changes something becomes one undo step.
   let savedJson = JSON.stringify(state);
@@ -1195,13 +1195,23 @@
   let pres = null;
   /* blank: start with an empty board (from the Random seating tab). */
   function openPresent(blank) {
-    pres = { flip: true, shown: blank ? {} : null, busy: false, skip: false };
+    pres = { flip: true, blank: !!blank, shown: blank ? {} : null, busy: false, skip: false };
     $('present').hidden = false;
     $('presentMsg').textContent = '';
     $('pShuffle').textContent = 'Shuffle';
+    syncShuffleToggle();
     renderPresent();
     const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
     if (p && p.catch) p.catch(() => {});
+  }
+  /* Shuffle in full screen can be switched off (the default) so Present just shows the plan.
+     The blank board from the Random seating tab always keeps it, since that is its purpose. */
+  function shuffleOn() { return !!(pres && (pres.blank || prefs.presentShuffle)); }
+  function syncShuffleToggle() {
+    const on = shuffleOn();
+    $('pShufOn').checked = on;
+    $('pShufOn').parentNode.hidden = !!(pres && pres.blank);
+    for (const id of ['pShuffle', 'pStyle', 'pSpeed']) $(id).hidden = !on;
   }
   function closePresent() {
     if (!pres) return;
@@ -1323,6 +1333,7 @@
     const cls = cur(), p = pres;
     if (!p) return;
     if (p.busy) { p.skip = true; return; }
+    if (!shuffleOn()) return;
     $('presentMsg').textContent = '';
     const r = randomPlan(cls);
     if (!r.ok) { $('presentMsg').textContent = 'Shuffle isn\'t available right now.'; return; }
@@ -1341,6 +1352,11 @@
   $('pExit').onclick = closePresent;
   $('pFlip').onclick = () => { if (pres && !pres.busy) { pres.flip = !pres.flip; renderPresent(); } };
   $('pShuffle').onclick = presentShuffle;
+  $('pShufOn').onchange = e => {
+    prefs.presentShuffle = e.target.checked; localStorage.setItem(PKEY, JSON.stringify(prefs));
+    if (pres && pres.busy) pres.skip = true;
+    syncShuffleToggle(); e.target.blur();
+  };
 
   window.addEventListener('keydown', e => {
     if (pres) {
