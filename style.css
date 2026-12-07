@@ -144,6 +144,9 @@ button.on { background: var(--accent-soft); border-color: var(--accent); color: 
 .floater { position: fixed; z-index: 20; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 600; line-height: 1.08;
   background: #fff6d6; border: 2px solid #e0a800; border-radius: 6px; transition: transform .48s cubic-bezier(.2, .8, .3, 1); pointer-events: none; }
 #presentControls select { padding: 6px 8px; }
+#presentControls .ptoggle { display: flex; gap: 5px; align-items: center; color: var(--muted); font-size: 14px; cursor: pointer; }
+#pShuffle[hidden] { display: none; }
+#presentControls [hidden] { display: none !important; }
 
 /* ---------- build tab ---------- */
 .panel.wide { width: min(1000px, 100%); }
