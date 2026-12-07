@@ -33,21 +33,26 @@
   }
 
   /* "Beside" = next to each other along the long side of the table.
-     With across=true, the seat directly opposite also counts.
-     A desk on the end is beside the desks it touches. */
-  function adjacency(layout, across) {
+     At the two ends of the table, the desks directly across from each other also count:
+     those students can shift their desks together. Across in the middle does not count.
+     A desk on the end is beside the desks it touches (and its side of the table is then
+     not an "end" for the desks across from each other). */
+  function adjacency(layout) {
     const adj = {};
     for (const t of layout.tables) {
       const horiz = isHoriz(t), e = endCell(t);
       const isEnd = (r, c) => !!e && e.r === r && e.c === c;
       const grid = (r, c) => hasSeat(t, r, c) && !isEnd(r, c) && !(e && (horiz ? c === e.c : r === e.r));
+      // First and last line of desks along the long side, leaving out the side with a desk on the end.
+      const span = horiz ? t.cols : t.rows;
+      const atEnd = i => (i === 0 && t.end !== 'first') || (i === span - 1 && t.end !== 'last');
       for (let r = 0; r < t.rows; r++) {
         for (let c = 0; c < t.cols; c++) {
           if (!grid(r, c)) continue;
           const n = [];
           const add = (rr, cc) => { if (grid(rr, cc)) n.push(seatId(t, rr, cc)); };
-          if (horiz || across) { add(r, c - 1); add(r, c + 1); }
-          if (!horiz || across) { add(r - 1, c); add(r + 1, c); }
+          if (horiz) { add(r, c - 1); add(r, c + 1); if (atEnd(c)) { add(r - 1, c); add(r + 1, c); } }
+          else { add(r - 1, c); add(r + 1, c); if (atEnd(r)) { add(r, c - 1); add(r, c + 1); } }
           adj[seatId(t, r, c)] = n;
         }
       }
@@ -74,7 +79,7 @@
     return a;
   }
 
-  /* opts: { students:[{id}], layout, rules, across, rnd }
+  /* opts: { students:[{id}], layout, rules, rnd }
      returns { ok:true, assignment:{seatId: studentId} } or { ok:false, reason } */
   function solve(opts) {
     const rnd = opts.rnd || Math.random;
@@ -85,7 +90,7 @@
 
     const tableOf = {};
     seats.forEach(s => { tableOf[s.id] = s.table; });
-    const adj = adjacency(opts.layout, !!opts.across);
+    const adj = adjacency(opts.layout);
     for (const k in adj) adj[k] = adj[k].filter(q => !closed.has(q));
     const valid = new Set(students);
     const tableIds = new Set(opts.layout.tables.map(t => t.id));

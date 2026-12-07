@@ -7,7 +7,7 @@
 
   const W = { rule: 1000, priority: 500, prefer: 150, apart: 300, front: 40, friend: 20, max: 25, spread: 8, even: 10, repeat: 4 };
 
-  /* opts: { students:[{id,name}], layout, closed, rules, across, prefs, roomH, seatH, fixed, recent }
+  /* opts: { students:[{id,name}], layout, closed, rules, prefs, roomH, seatH, fixed, recent }
      fixed: { studentId: seatId } for pinned students, who are never moved.
      recent: [{ weight, table: { studentId: tableId } }], earlier plans whose tablemates to avoid repeating.
      prefs: { friends:'with'|'apart'|'ignore', students:{id:{friends,apart,tags,front,priority}}, tags:[{id,name,mode,max}] }
@@ -18,7 +18,7 @@
     const seats = G.listSeats(opts.layout).filter(s => !closed.has(s.id));
     const tableOf = {};
     seats.forEach(s => { tableOf[s.id] = s.table; });
-    const adj = G.adjacency(opts.layout, !!opts.across);
+    const adj = G.adjacency(opts.layout);
     const tables = opts.layout.tables;
     const ids = opts.students.map(s => s.id), valid = new Set(ids);
     const prefs = opts.prefs || {}, P = prefs.students || {};
