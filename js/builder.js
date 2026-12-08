@@ -5,14 +5,17 @@
   'use strict';
   const G = typeof module !== 'undefined' && module.exports ? require('./solver.js') : root.SeatSolver;
 
-  const W = { rule: 1000, priority: 500, prefer: 150, apart: 300, front: 40, friend: 20, max: 25, spread: 8, even: 10, repeat: 4 };
+  const W = { rule: 1000, priority: 500, gender: 500, lone: 900, prefer: 150, apart: 300, front: 40, friend: 20, max: 25, spread: 8, even: 10, repeat: 4 };
 
   /* opts: { students:[{id,name}], layout, closed, rules, prefs, roomH, seatH, fixed, recent }
      fixed: { studentId: seatId } for pinned students, who are never moved.
      recent: [{ weight, table: { studentId: tableId } }], earlier plans whose tablemates to avoid repeating.
      prefs: { friends:'with'|'apart'|'ignore', students:{id:{friends,apart,tags,front,priority}}, tags:[{id,name,mode,max}] }
      priority: one friend the teacher wants this student seated with this time. It counts more than
-     anything except a Must rule, whatever the Friends setting (beside them if that is the setting, else same table). */
+     anything except a Must rule, whatever the Friends setting (beside them if that is the setting, else same table).
+     mix: true to mix genders at each table, using students[id].g ('f' or 'm'; anyone else is not counted).
+     It counts as much as a priority pair: no table of only girls or only boys (2 or more counted),
+     and at a table with 4 or more counted, nobody is the only girl or the only boy. */
   function prepare(opts) {
     const closed = new Set(opts.closed || []);
     const seats = G.listSeats(opts.layout).filter(s => !closed.has(s.id));
@@ -57,6 +60,24 @@
     const prioBeside = mode === 'beside';
     const prioMet = (a, b, pos) => !pos[a] || !pos[b] ||
       (prioBeside ? adj[pos[a]].includes(pos[b]) : tableOf[pos[a]] === tableOf[pos[b]]);
+    const gender = {};
+    if (prefs.mix) for (const s of ids) { const g = (P[s] || {}).g; if (g === 'f' || g === 'm') gender[s] = g; }
+    const mixOn = Object.keys(gender).length > 0;
+    /* Tables that break the mix: { table, how: 'only', g } for all one gender,
+       { table, how: 'lone', g, who } for the only girl or boy among 4 or more. */
+    function genderIssues(pos) {
+      if (!mixOn) return [];
+      const per = {};
+      for (const s in gender) if (pos[s]) { const t = tableOf[pos[s]]; (per[t] = per[t] || { f: [], m: [] })[gender[s]].push(s); }
+      const out = [];
+      for (const t in per) {
+        const { f, m } = per[t], n = f.length + m.length;
+        if (n < 2) continue;
+        if (!f.length || !m.length) out.push({ table: t, how: 'only', g: f.length ? 'f' : 'm', who: [] });
+        else if (n >= 4) for (const [g, list] of [['f', f], ['m', m]]) if (list.length === 1) out.push({ table: t, how: 'lone', g, who: list });
+      }
+      return out;
+    }
     const tags = (prefs.tags || []).map(t => ({ tag: t, who: ids.filter(s => ((P[s] || {}).tags || []).includes(t.id)) }));
     const rules = (opts.rules || []).filter(r => r.type === 'atmost'
       ? (r.group || []).filter(x => valid.has(x)).length > (r.max || 1) : valid.has(r.a));
@@ -131,6 +152,10 @@
       }
       cost += W.friend * (lonely.length + together.length);
 
+      const mixBroken = genderIssues(pos);
+      // Being the only girl or boy is the worst case, so it counts more than a one-gender table.
+      for (const g of mixBroken) cost += g.how === 'lone' ? W.lone : W.gender;
+
       const tagRows = tags.map(({ tag, who }) => {
         const per = {};
         for (const s of who) { const t = tOf(s); if (t) per[t] = (per[t] || 0) + 1; }
@@ -153,6 +178,7 @@
           friend: { asked: withFriends.length, lonely, together },
           priority: { total: priority.length, missed: prioMissed, beside: prioBeside },
           apart: { total: apart.length, broken: brokenApart },
+          gender: { on: mixOn, broken: mixBroken },
           front: { total: wantsFront.length, missed: frontMissed },
           tags: tagRows, rules: { total: rules.length, broken: brokenRules.length, mustBroken: brokenRules.filter(r => !r.soft).length },
           repeat: { plans: recent.length, pairs: repeats.sort((a, b) => b[2] - a[2]) },
@@ -173,6 +199,7 @@
         if (friends[s].length && pos[s] && !friends[s].some(f => pos[f] && adj[pos[s]].includes(pos[f]))) out.push({ key: 'l' + s, kind: 'lonely', who: [s], beside: true });
       if (mode === 'apart') for (const s of ids) for (const f of friends[s])
         if (tOf(s) && tOf(f) === tOf(s) && !(friends[f].includes(s) && f < s)) out.push({ key: 'p' + [s, f].sort().join(), kind: 'friends', who: [s, f] });
+      for (const g of genderIssues(pos)) out.push(Object.assign({ key: 'g' + g.how + g.table + g.g, kind: 'gender' }, g));
       for (const { tag, who } of tags) {
         if (tag.mode !== 'max') continue;
         const per = {};
