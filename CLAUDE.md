@@ -15,4 +15,4 @@ A "More tools ▾" menu in the top bar lists the other teacher tools (Randomizer
 - Pull before editing and before pushing; other sessions also edit this repo. If a push is rejected, `git pull --rebase`, then push.
 - Commit identity (a privacy check blocks Glen's real email): `git -c user.name="gdrutz-blip" -c user.email="gdrutz-blip@users.noreply.github.com" commit ...`
 - Test with Playwright (`require('playwright')`), then confirm on the live site after publishing.
-- Publish only when Glen says to.
+- Auto-publish (Glen's choice, 2026-12-08): once a change is tested, merge it to `main` without waiting for his OK, then confirm the Pages deploy and tell him it is live.
