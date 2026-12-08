@@ -331,6 +331,8 @@
       case 'lonely': return `${n(i.who[0])} has no friend ${i.beside ? 'beside them' : 'at their table'}`;
       case 'friends': return `${n(i.who[0])} and ${n(i.who[1])} are friends at the same table`;
       case 'priority': return `★ ${n(i.who[0])} isn't ${i.beside ? 'beside' : 'at a table with'} ${n(i.who[1])}`;
+      case 'gender': { const t = tableById(cls, i.table), tn = t ? tableName(t) : 'A table', w = i.g === 'f' ? 'girl' : 'boy';
+        return i.how === 'lone' ? `${n(i.who[0])} is the only ${w} at ${tn}` : `${tn} has only ${w}s`; }
       case 'tag': { const t = tableById(cls, i.table); return `${t ? tableName(t) : 'A table'} has ${i.who.length} ${i.tag.name} (limit ${i.tag.max || 1})`; }
     }
     return '';
@@ -372,8 +374,14 @@
     const pr = report && report.priority;
     const prioLine = pr && pr.total ? h('p', { class: 'summary' },
       `★ ${pr.total - pr.missed.length} of ${pr.total} priority pair${pr.total > 1 ? 's' : ''} ${pr.beside ? 'beside each other' : 'at the same table'}.`) : null;
+    // Shown even with Checks off, so a table that couldn't be mixed is never missed.
+    const gr = window.SeatBuilder.evaluate(Object.assign({ assignment: cls.assignment }, buildOpts(cls))).gender;
+    const mixLine = gr.on && gr.broken.length ? h('p', { class: 'warn' },
+      gr.broken.length === 1 ? 'One table isn\'t mixed the way you asked' : `${gr.broken.length} tables aren't mixed the way you asked`,
+      check ? ' (see Checks below). ' : '. ',
+      'If Build a plan can\'t fix it, there may not be enough girls or boys for every table.') : null;
     const hasNotes = cls.rules.length ||
-      Object.values(b.students).some(p => p.front || p.apart.length || (b.friends !== 'ignore' && p.friends.length));
+      b.mix || Object.values(b.students).some(p => p.front || p.apart.length || (b.friends !== 'ignore' && p.friends.length));
 
     const nSeats = openSeats(cls).length;
     const shut = closedOf(cls);
@@ -382,6 +390,7 @@
     fill($('sidebar'),
       h('button', { id: 'btnBuild', class: 'primary', onclick: () => runBuild(cls) }, 'Build a plan'),
       h('p', { class: 'hint' }, 'Seats everyone to fit your Preferences as well as possible. Pinned students stay put; Undo brings back the previous seating.'),
+      mixLine,
       h('button', {
         onclick: () => {
           if (!confirm('Remove everyone from their seats?' + (pins.size ? ' Pinned students stay.' : ''))) return;
@@ -534,7 +543,7 @@
   /* What Random seating follows. */
   /* What Random seating follows: pins, musts, and three kinds of preference. */
   function randomOpts(b) {
-    const r = Object.assign({ pins: true, musts: true }, b.random || {});
+    const r = Object.assign({ pins: true, musts: true, gender: true }, b.random || {});
     const old = b.random && 'prefs' in b.random ? !!b.random.prefs : b.randomUses === 'all';
     for (const k of ['friends', 'front', 'prefer']) if (!(k in r)) r[k] = old;
     if (!('apart' in r)) r.apart = r.friends; // keep-away used to share the friends box
@@ -542,7 +551,7 @@
     return r;
   }
   // Prefer rules only count when the class has some.
-  const leansOnPrefs = (ro, cls) => ro.friends || ro.apart || ro.front || (ro.prefer && cls.rules.some(r => r.soft)) || priorityPairs(cls).length > 0;
+  const leansOnPrefs = (ro, cls) => (ro.gender && buildPrefs(cls).mix) || ro.friends || ro.apart || ro.front || (ro.prefer && cls.rules.some(r => r.soft)) || priorityPairs(cls).length > 0;
   /* o.pins / o.musts set to false leave pins or Must rules out. */
   function trySolve(cls, o = {}) {
     const pinRules = o.pins === false ? [] : Object.entries(pinMap(cls)).map(([a, seat]) => ({ type: 'seat', a, seat }));
@@ -864,6 +873,7 @@
     // Leave out any kind of preference that o switches off (Build a plan passes nothing, so uses all).
     const b = Object.assign({}, b0, { tags: [], students: {} });
     if (o.friends === false) b.friends = 'ignore';
+    if (o.gender === false) b.mix = false;
     for (const [id, p] of Object.entries(b0.students)) b.students[id] = Object.assign({}, p, {
       apart: o.apart === false ? [] : p.apart,
       front: p.front === 'must' ? (o.musts === false ? false : 'must') : o.front === false ? false : p.front,
@@ -926,12 +936,20 @@
           h('a', { href: '#', onclick: e => { e.preventDefault(); for (const p of Object.values(b.students)) delete p.priority; keep(); } }, 'Clear stars'))
           : null;
       })(),
+      h('label', { title: 'Avoid tables of only girls or only boys' }, h('input', {
+        type: 'checkbox', checked: !!b.mix, onchange: e => { b.mix = e.target.checked; keep(); },
+      }), ' Mix genders at each table'),
+      b.mix && (() => {
+        const set = cls.students.filter(s => (b.students[s.id] || {}).g).length;
+        return h('p', { class: 'hint' }, 'No table of only girls or only boys, and nobody the only girl or boy at a table of 4 or more. ' +
+          (set < cls.students.length ? `Set each student's gender in the Gender column (${set} of ${cls.students.length} set). Students left blank aren't counted.` : 'Every student has a gender set.'));
+      })(),
       (b.friends === 'beside' || cls.rules.some(r => r.type === 'beside' || r.type === 'notbeside')) &&
         h('p', { class: 'hint' }, '"Beside" means next to each other, or across from each other at the end of a table. Across in the middle doesn\'t count.'),
       h('h3', {}, 'Random seating'),
       h('p', { class: 'hint' }, 'Random seating follows:'),
       [['pins', 'Pinned students'], ['musts', 'Must rules'], ['friends', 'Friend preferences'], ['apart', 'Keep-away preferences'], ['front', 'Front-of-room preferences'],
-        cls.rules.some(r => r.soft) && ['prefer', 'Prefer rules']].filter(Boolean).map(([k, l]) =>
+        cls.rules.some(r => r.soft) && ['prefer', 'Prefer rules'], b.mix && ['gender', 'Mixed genders']].filter(Boolean).map(([k, l]) =>
         h('label', {}, h('input', {
           type: 'checkbox', checked: !!ro[k],
           onchange: e => { b.random = Object.assign({}, ro, { [k]: e.target.checked }); keep(); },
@@ -1094,7 +1112,11 @@
         h('td', {}, h('select', {
           class: 'frontsel' + (p.front === 'must' ? ' must' : p.front ? ' prefer' : ''),
           onchange: e => { const v = e.target.value; sp(s.id).front = v === 'must' ? 'must' : v === 'prefer'; keep(); },
-        }, [['', '—'], ['prefer', 'Prefer'], ['must', 'Must']].map(([v, l]) => h('option', { value: v, selected: (p.front === 'must' ? 'must' : p.front ? 'prefer' : '') === v }, l)))));
+        }, [['', '—'], ['prefer', 'Prefer'], ['must', 'Must']].map(([v, l]) => h('option', { value: v, selected: (p.front === 'must' ? 'must' : p.front ? 'prefer' : '') === v }, l)))),
+        b.mix && h('td', {}, h('select', {
+          class: 'gendersel', title: 'Gender, for mixing tables',
+          onchange: e => { const v = e.target.value; if (v) sp(s.id).g = v; else delete sp(s.id).g; keep(); },
+        }, [['', '—'], ['f', 'Girl'], ['m', 'Boy']].map(([v, l]) => h('option', { value: v, selected: (p.g || '') === v }, l)))));
     });
 
     $('stage').replaceChildren(h('div', { class: 'panel wide' },
@@ -1105,7 +1127,7 @@
       h('p', { class: 'muted', style: 'margin:0' }, 'Friends and keep-away are preferences; for something that must never happen, add a Must rule above. Click ☆ on a friend to seat that pair together first. Front of room can be Prefer or Must (for example, for an IEP).'),
       h('p', { class: 'hint keys' }, 'Tip: click a + box, type part of a name and press Enter. The box stays ready for the next name. Enter on an empty box moves to the next student, Backspace removes the last name, and you can paste a list separated by commas.'),
       h('table', { class: 'notes' },
-        h('thead', {}, h('tr', {}, ['Student', b.friends === 'beside' ? 'Friends (up to 10)' : 'Friends (same table, up to 10)', 'Keep away from', 'Front of room'].map(x => h('th', {}, x)))),
+        h('thead', {}, h('tr', {}, ['Student', b.friends === 'beside' ? 'Friends (up to 10)' : 'Friends (same table, up to 10)', 'Keep away from', 'Front of room', b.mix && 'Gender'].filter(Boolean).map(x => h('th', {}, x)))),
         h('tbody', {}, rows)),
       h('h3', { class: 'subhead' }, 'Which tables count as the front?'),
       h('p', { class: 'muted', style: 'margin:0 0 6px' }, 'Used by the Front of room column above.' +
@@ -1135,7 +1157,7 @@
       h('p', { class: 'hint' }, 'The board starts empty each time you open this tab. The result becomes the class\'s current plan, so you can adjust it on Seats.'),
       (() => {
         const ro = randomOpts(b), parts = [ro.pins && 'pinned students', ro.musts && 'Must rules', ro.friends && 'friend preferences', ro.apart && 'keep-away preferences',
-          ro.front && 'front-of-room preferences', ro.prefer && cls.rules.some(r => r.soft) && 'Prefer rules', priorityPairs(cls).length && '★ priority partners'].filter(Boolean);
+          ro.front && 'front-of-room preferences', ro.gender && b.mix && 'mixed genders', ro.prefer && cls.rules.some(r => r.soft) && 'Prefer rules', priorityPairs(cls).length && '★ priority partners'].filter(Boolean);
         return h('p', { class: 'hint' }, parts.length ? 'Follows ' + joinOr(parts, 'and') + '. Change this on Preferences.' : 'Completely random. Change this on Preferences.');
       })(),
     );

@@ -26,6 +26,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #sidebar { width: 260px; flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 14px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 #sidebar h3 { margin: 6px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 #sidebar .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
+#sidebar .warn { color: var(--warn); font-size: 12.5px; margin: 0; padding: 6px 8px; background: #fdecea; border-radius: 6px; }
 #sidebar .row { display: flex; gap: 8px; align-items: center; }
 #sidebar .row label { flex: 1; }
 #sidebar .row input[type=number] { width: 70px; }
