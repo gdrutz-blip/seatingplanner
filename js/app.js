@@ -219,8 +219,8 @@
       const lab = h('div', { class: 'tlabel' }, tableName(t));
       Object.assign(lab.style, { left: U(tx), top: U(ty - .9), width: U(w) });
       if (ang) {
-        // Just above the table's top edge, turned with it.
-        const k = hh / 2 + .45, lx = fx(ccx, 0) + k * sin, ly = fy(ccy, 0) - k * cos;
+        // Just above the table's top edge, turned with it (a little further out, so slanted text clears the edge).
+        const k = hh / 2 + .7, lx = fx(ccx, 0) + k * sin, ly = fy(ccy, 0) - k * cos;
         Object.assign(lab.style, { left: U(lx - w / 2), top: U(ly - .45), transform: `rotate(${ang}deg)` });
       }
       room.append(tEl, lab);
