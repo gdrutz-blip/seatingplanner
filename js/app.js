@@ -75,6 +75,41 @@
   const closedOf = cls => cls.layout.closed || (cls.layout.closed = []);
   const openSeats = cls => listSeats(cls.layout).filter(s => !closedOf(cls).includes(s.id));
   const dims = o => o.cols ? { w: o.cols * SW, h: o.rows * SH } : { w: o.w, h: o.h };
+  /* A table can be set on an angle (t.angle, in degrees, clockwise). It turns about its own centre,
+     so t.x and t.y still describe the table as if it were straight. */
+  const angleOf = o => (o.cols && +o.angle) || 0;
+  /* The area a table or label covers on the floor plan, allowing for its angle. */
+  function box(o) {
+    const d = dims(o), a = angleOf(o) * Math.PI / 180;
+    if (!a) return { x: o.x, y: o.y, w: d.w, h: d.h };
+    const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+    const w = d.w * c + d.h * s, hh = d.w * s + d.h * c;
+    return { x: o.x + (d.w - w) / 2, y: o.y + (d.h - hh) / 2, w, h: hh };
+  }
+  function corners(o) {
+    const d = dims(o), a = angleOf(o) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const cx = o.x + d.w / 2, cy = o.y + d.h / 2;
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
+      const x = i * d.w / 2, y = j * d.h / 2;
+      return [cx + x * c - y * s, cy + x * s + y * c];
+    });
+  }
+  /* Do two tables overlap? Straight tables keep a gap above and below for their labels;
+     when either is on an angle, the desks themselves just must not overlap. */
+  function clash(p, q) {
+    if (!angleOf(p) && !angleOf(q)) {
+      const a = dims(p), b = dims(q);
+      return p.x < q.x + b.w && q.x < p.x + a.w && p.y < q.y + b.h + 1 && q.y < p.y + a.h + 1;
+    }
+    const P = corners(p), Q = corners(q);
+    for (const R of [P, Q]) for (let i = 0; i < 2; i++) {
+      const ex = R[i + 1][0] - R[i][0], ey = R[i + 1][1] - R[i][1], len = Math.hypot(ex, ey) || 1;
+      const proj = C => C.map(([x, y]) => (x * ex + y * ey) / len);
+      const a = proj(P), b = proj(Q);
+      if (Math.max(...a) - .01 <= Math.min(...b) || Math.max(...b) - .01 <= Math.min(...a)) return false;
+    }
+    return true;
+  }
   const tableName = t => 'Table ' + t.num;
 
   /* Drop seat assignments and rules that point at things that no longer exist. */
@@ -128,9 +163,9 @@
     if (!crop || !things.length) return { x: 0, y: 0, w: ROOM_W, h: ROOM_H };
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (const t of things) {
-      const d = dims(t);
-      x0 = Math.min(x0, t.x); y0 = Math.min(y0, t.y);
-      x1 = Math.max(x1, t.x + d.w); y1 = Math.max(y1, t.y + d.h);
+      const d = box(t);
+      x0 = Math.min(x0, d.x); y0 = Math.min(y0, d.y);
+      x1 = Math.max(x1, d.x + d.w); y1 = Math.max(y1, d.y + d.h);
     }
     return { x: x0 - .5, y: y0 - 1.1, w: x1 - x0 + 1, h: y1 - y0 + 2.2 };
   }
@@ -163,6 +198,12 @@
       const e = endCell(t), horiz = isHoriz(t);
       const tEl = h('div', { class: 'table' + (e ? ' hasend' : '') + (o.mode === 'layout' && ui.selTable === t.id ? ' sel' : ''), 'data-table': t.id });
       Object.assign(tEl.style, { left: U(tx), top: U(ty), width: U(w), height: U(hh) });
+      // On an angle: the table, its label and each desk turn about the table's centre.
+      // Turning the whole room round for the students' view keeps the same angle.
+      const ang = angleOf(t), rad = ang * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+      const ccx = t.x + w / 2, ccy = t.y + hh / 2;
+      const turn = (x, y) => ang ? [ccx + (x - ccx) * cos - (y - ccy) * sin, ccy + (x - ccx) * sin + (y - ccy) * cos] : [x, y];
+      if (ang) tEl.style.transform = `rotate(${ang}deg)`;
       // Where the desk on the end sits: centred across the end of the table.
       const ex = e && (horiz ? t.x + e.c * SW : t.x + (w - SW) / 2);
       const ey = e && (horiz ? t.y + (hh - SH) / 2 : t.y + e.r * SH);
@@ -177,6 +218,11 @@
       }
       const lab = h('div', { class: 'tlabel' }, tableName(t));
       Object.assign(lab.style, { left: U(tx), top: U(ty - .9), width: U(w) });
+      if (ang) {
+        // Just above the table's top edge, turned with it.
+        const k = hh / 2 + .45, lx = fx(ccx, 0) + k * sin, ly = fy(ccy, 0) - k * cos;
+        Object.assign(lab.style, { left: U(lx - w / 2), top: U(ly - .45), transform: `rotate(${ang}deg)` });
+      }
       room.append(tEl, lab);
       for (let r = 0; r < t.rows; r++) for (let c = 0; c < t.cols; c++) {
         if (!hasSeat(t, r, c)) continue;
@@ -192,8 +238,9 @@
           'data-seat': id, draggable: o.mode === 'seat' && !!sid && !pinned ? 'true' : null,
         }, inner);
         const isEnd = e && e.r === r && e.c === c;
-        const sx = isEnd ? ex : t.x + c * SW, sy = isEnd ? ey : t.y + r * SH;
-        Object.assign(sEl.style, { left: U(fx(sx, SW)), top: U(fy(sy, SH)), width: U(SW), height: U(SH) });
+        const [scx, scy] = turn((isEnd ? ex : t.x + c * SW) + SW / 2, (isEnd ? ey : t.y + r * SH) + SH / 2);
+        Object.assign(sEl.style, { left: U(fx(scx - SW / 2, SW)), top: U(fy(scy - SH / 2, SH)), width: U(SW), height: U(SH) });
+        if (ang) { sEl.style.transform = `rotate(${ang}deg)`; sEl.dataset.angle = ang; }
         room.append(sEl);
       }
     }
@@ -606,7 +653,7 @@
       const ni = { id: uid(), kind, text, x: (ROOM_W - w) / 2, y: ROOM_H - hh, w, h: hh };
       // Start along the front wall, in the first stretch not already taken.
       const things = cls.layout.tables.concat(itemsOf(cls));
-      const hits = x => things.some(o => { const d = dims(o); return x < o.x + d.w && o.x < x + w && ni.y < o.y + d.h && o.y < ni.y + hh; });
+      const hits = x => things.some(o => { const d = box(o); return x < d.x + d.w && d.x < x + w && ni.y < d.y + d.h && d.y < ni.y + hh; });
       for (let x = 0; x <= ROOM_W - w; x += .5) if (!hits(x)) { ni.x = x; break; }
       itemsOf(cls).push(ni); ui.selTable = ni.id; changed();
     };
@@ -615,8 +662,8 @@
       const nt = { id: uid(), num: nextNum(), x: 1, y: 1 };
       setShape(nt, n, lines, false);
       // Drop it in the first gap, leaving a little space around it.
-      const hits = (x, y) => cls.layout.tables.some(o => x < o.x + o.cols * SW + 1 && o.x < x + nt.cols * SW + 1 &&
-        y < o.y + o.rows * SH + 1 && o.y < y + nt.rows * SH + 1);
+      const hits = (x, y) => cls.layout.tables.some(o => { const d = box(o); return x < d.x + d.w + 1 && d.x < x + nt.cols * SW + 1 &&
+        y < d.y + d.h + 1 && d.y < y + nt.rows * SH + 1; });
       search: for (let y = 1; y <= ROOM_H - nt.rows * SH; y++)
         for (let x = 1; x <= ROOM_W - nt.cols * SW; x += .5)
           if (!hits(x, y)) { nt.x = x; nt.y = y; break search; }
@@ -627,6 +674,7 @@
       h('b', { class: 'stepval' }, String(value)),
       h('button', { disabled: value >= max, onclick: () => { set(value + 1); changed(); } }, '+'));
     const sh = t && shapeOf(t);
+    const setAngle = (tt, a) => { if (a) tt.angle = a; else delete tt.angle; clamp(tt); changed(); };
     fill($('sidebar'), 
       h('h3', {}, 'Add'),
       h('div', { class: 'row' },
@@ -636,7 +684,7 @@
         h('button', { onclick: () => addTable(4, 2) }, 'Group of 4'),
         h('button', { onclick: () => addTable(6, 2) }, 'Group of 6')),
       h('button', { onclick: () => addItem('label', 'Label', 4, 1) }, 'Add a label'),
-      h('p', { class: 'hint' }, 'Labels mark anything else in the room, such as the door or your desk. Drag anything to move it; click it to rename, resize or rotate it.'),
+      h('p', { class: 'hint' }, 'Labels mark anything else in the room, such as the door or your desk. Drag anything to move it; click it to rename, resize, rotate or angle it.'),
       it && [
         h('h3', {}, 'Selected: ' + it.text),
         h('input', { type: 'text', value: it.text, maxlength: 30, onchange: ev => { it.text = ev.target.value.trim() || it.text; changed(); } }),
@@ -665,6 +713,10 @@
           sh.end && h('button', {
             onclick: () => { setShape(t, sh.n, sh.lines, sh.vert, sh.end === 'last' ? 'first' : 'last'); changed(); },
           }, 'Flip')),
+        h('div', { class: 'row', title: 'Set the table on an angle, 15 degrees at a time' }, h('label', {}, 'Angle'),
+          h('button', { title: 'Turn left', disabled: angleOf(t) <= -45, onclick: () => setAngle(t, angleOf(t) - 15) }, '\u21BA'),
+          h('b', { class: 'stepval wide' }, angleOf(t) + '\u00B0'),
+          h('button', { title: 'Turn right', disabled: angleOf(t) >= 45, onclick: () => setAngle(t, angleOf(t) + 15) }, '\u21BB')),
         h('button', {
           onclick: () => {
             const nt = Object.assign(clone(t), { id: uid(), num: nextNum(), x: t.x + 1, y: t.y + 1 });
@@ -712,19 +764,19 @@
     };
   }
   function clamp(t) {
-    const d = dims(t);
-    t.x = Math.max(0, Math.min(ROOM_W - d.w, t.x));
-    t.y = Math.max(t.cols ? 1 : 0, Math.min(ROOM_H - d.h, t.y));
+    const d = box(t), dx = d.x - t.x, dy = d.y - t.y;
+    t.x = Math.max(-dx, Math.min(ROOM_W - d.w - dx, t.x));
+    t.y = Math.max((t.cols ? 1 : 0) - dy, Math.min(ROOM_H - d.h - dy, t.y));
   }
   /* If a table sits on top of another, move it to the nearest clear spot.
      Tables may touch side by side but keep a gap above and below for the labels. */
   function settle(cls, t) {
-    const d = dims(t);
-    const hits = (x, y) => cls.layout.tables.some(o => o !== t && x < o.x + o.cols * SW && o.x < x + d.w &&
-      y < o.y + o.rows * SH + 1 && o.y < y + d.h + 1);
+    const d = box(t), dx = d.x - t.x, dy = d.y - t.y;
+    const hits = (x, y) => cls.layout.tables.some(o => o !== t && clash(Object.assign({}, t, { x, y }), o));
     if (!hits(t.x, t.y)) return;
     let best = null, bd = 1e9;
-    for (let y = 1; y <= ROOM_H - d.h; y += .5) for (let x = 0; x <= ROOM_W - d.w; x += .5) {
+    // Search on the same half-unit grid that dragging snaps to.
+    for (let y = Math.ceil((1 - dy) * 2) / 2; y <= ROOM_H - d.h - dy; y += .5) for (let x = Math.ceil(-dx * 2) / 2; x <= ROOM_W - d.w - dx; x += .5) {
       const dist = (x - t.x) ** 2 + (y - t.y) ** 2;
       if (dist < bd && !hits(x, y)) { bd = dist; best = [x, y]; }
     }
@@ -1301,7 +1353,10 @@
       for (const [seat, sid] of c.entries) {
         if (c.p.skip) break;
         const el = c.el(seat); if (!el) continue;
-        const to = el.getBoundingClientRect(), name = studentName(c.cls, sid);
+        // A desk on an angle has a larger outline on screen, so use its own size and centre.
+        const r = el.getBoundingClientRect(), name = studentName(c.cls, sid), ang = +el.dataset.angle || 0;
+        const to = { width: el.offsetWidth, height: el.offsetHeight };
+        to.left = r.left + r.width / 2 - to.width / 2; to.top = r.top + r.height / 2 - to.height / 2;
         const card = h('div', { class: 'floater' }, name);
         Object.assign(card.style, {
           left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px',
@@ -1310,7 +1365,7 @@
         });
         document.body.append(card);
         card.getBoundingClientRect();
-        card.style.transform = 'none';
+        card.style.transform = ang ? `rotate(${ang}deg)` : 'none';
         flights.push(sleep(480 * c.k).then(() => { card.remove(); c.land(seat, sid); }));
         await c.wait(120);
       }
