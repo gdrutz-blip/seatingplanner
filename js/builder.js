@@ -243,13 +243,20 @@
     if (!free.length) return { ok: true, assignment: start().occ };
     let best = null, bestCost = Infinity;
     const rounds = opts.rounds || 5, steps = opts.steps || 20000;
+    /* Time cap so a big room can't freeze the page: each round gets an equal share of
+       timeLimit and cools on whichever runs out first, its steps or its share of time. */
+    const now = typeof performance !== 'undefined' ? () => performance.now() : () => Date.now();
+    const slice = (opts.timeLimit || 2500) / rounds;
     for (let round = 0; round < rounds; round++) {
+      const t0 = now();
+      let done = 0;
       const order = G.shuffle(seatIds.slice(), rnd);
       const { pos, occ } = start();
       free.forEach((s, i) => { pos[s] = order[i]; occ[order[i]] = s; });
       let cost = score(pos);
       for (let i = 0; i < steps; i++) {
-        const temp = 30 * Math.pow(0.003, i / steps);
+        if ((i & 127) === 0) { done = Math.max(i / steps, (now() - t0) / slice); if (done >= 1) break; }
+        const temp = 30 * Math.pow(0.003, Math.max(i / steps, done));
         const a = free[Math.floor(rnd() * free.length)];
         const from = pos[a], to = seatIds[Math.floor(rnd() * seatIds.length)];
         if (from === to) continue;

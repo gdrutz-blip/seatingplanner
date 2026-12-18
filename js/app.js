@@ -1006,7 +1006,7 @@
           type: 'checkbox', checked: !!ro[k],
           onchange: e => { b.random = Object.assign({}, ro, { [k]: e.target.checked }); keep(); },
         }), ' ' + l)),
-      h('p', { class: 'hint' }, leansOnPrefs(ro, cls) ? 'Results look random but lean towards the ticked preferences.'
+      h('p', { class: 'hint' }, leansOnPrefs(ro, cls) ? (ro.musts || ro.pins ? 'Ticked pins and Must rules always come first. The other ticks are soft: results look random but lean towards them.' : 'The ticks are soft: results look random but lean towards them.')
         : ro.musts || ro.pins ? 'Otherwise completely random.' : 'Completely random.'),
     );
 
@@ -1205,12 +1205,15 @@
       h('select', { onchange: e => setPref('style', e.target.value) }, STYLES.map(([v, l]) => h('option', { value: v, selected: prefs.style === v }, l))),
       h('h3', {}, 'Speed'),
       h('select', { onchange: e => setPref('speed', e.target.value) }, SPEEDS.map(([v, l]) => h('option', { value: v, selected: prefs.speed === v }, l))),
-      h('p', { class: 'hint', id: 'randomMsg' }, ''),
+      h('p', { class: 'hint', id: 'randomMsg', role: 'status', 'aria-live': 'polite' }, ''),
       h('p', { class: 'hint' }, 'The board starts empty each time you open this tab. The result becomes the class\'s current plan, so you can adjust it on Seats.'),
       (() => {
-        const ro = randomOpts(b), parts = [ro.pins && 'pinned students', ro.musts && 'Must rules', ro.friends && 'friend preferences', ro.apart && 'keep-away preferences',
+        // Pins and Must rules are always kept; everything else only nudges the shuffle.
+        const ro = randomOpts(b), hard = [ro.pins && 'pinned students', ro.musts && 'Must rules'].filter(Boolean),
+          soft = [ro.friends && 'friend preferences', ro.apart && 'keep-away preferences',
           ro.front && 'front-of-room preferences', ro.gender && b.mix && 'mixed genders', ro.prefer && cls.rules.some(r => r.soft) && 'Prefer rules', priorityPairs(cls).length && '★ priority partners'].filter(Boolean);
-        return h('p', { class: 'hint' }, parts.length ? 'Follows ' + joinOr(parts, 'and') + '. Change this on Preferences.' : 'Completely random. Change this on Preferences.');
+        const said = [hard.length && 'Always keeps ' + joinOr(hard, 'and'), soft.length && (hard.length ? 'leans towards ' : 'Leans towards ') + joinOr(soft, 'and')].filter(Boolean);
+        return h('p', { class: 'hint' }, said.length ? said.join(', then ') + '. Change this on Preferences.' : 'Completely random. Change this on Preferences.');
       })(),
     );
     const shown = busy ? p.shown : ui.randomBlank ? {} : cls.assignment;
